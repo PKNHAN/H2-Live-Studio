@@ -1,0 +1,48 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download WebView2 SDK (for the YouTube browser)
+        shell: pwsh
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.3485.44 -OutputDirectory "$env:GITHUB_WORKSPACE\nuget"
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -S . -B build -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:GITHUB_WORKSPACE/nuget"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "build/H2LiveStudio_artefacts/Release/H2 Live Studio.exe" dist/
+          Copy-Item docs/HUONG-DAN.md dist/HUONG-DAN.txt
+          Compress-Archive -Path dist/* -DestinationPath H2LiveStudio-Windows.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H2LiveStudio-Windows
+          path: H2LiveStudio-Windows.zip
+
+      - name: Publish as the "moi-nhat" release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete moi-nhat --yes --cleanup-tag 2>$null
+          gh release create moi-nhat H2LiveStudio-Windows.zip --title "H2 Live Studio - ban moi nhat" --notes "Ban dich tu dong tu commit ${{ github.sha }}. Tai file zip, giai nen va chay H2 Live Studio.exe." --target ${{ github.sha }}
