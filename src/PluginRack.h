@@ -42,6 +42,13 @@ public:
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree&);
 
+    // Allowed notes for pitch correction (bit i = pitch class i, C = 0). Message thread.
+    // Applied to each plugin either through per-note parameters (if the plugin exposes them)
+    // or as held MIDI notes (plugins with MIDI input, e.g. Graillon with "MIDI In" switched on).
+    void setScaleMask (juce::uint16 mask);
+    juce::uint16 getScaleMask() const { return scaleMask.load(); }
+    juce::String describeScaleRouting (int slot) const; // for the UI: how the scale reaches this plugin
+
     std::function<void()> onChange; // fired on the message thread when slots change
 
 private:
@@ -51,7 +58,14 @@ private:
         std::atomic<bool> bypassed { false };
         juce::AudioBuffer<float> scratch;
         std::unique_ptr<juce::DocumentWindow> editorWindow;
+        std::array<juce::AudioProcessorParameter*, 12> noteParams {};
+        bool hasNoteParams = false;
+        juce::uint16 sentMidiMask = 0;
+        juce::MidiBuffer midi;
     };
+
+    void findNoteParams (Slot&);
+    void applyScaleToParams (Slot&);
 
     void prepareInstance (juce::AudioPluginInstance&, Slot&);
 
@@ -60,6 +74,7 @@ private:
     std::array<Slot, numSlots> slots;
     mutable juce::SpinLock lock;
     juce::MidiBuffer emptyMidi;
+    std::atomic<juce::uint16> scaleMask { 0x0fff };
 
     double sr = 48000.0;
     int maxBlock = 512;

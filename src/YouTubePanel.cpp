@@ -119,6 +119,7 @@ void YouTubePanel::toggleCapture()
         if (lb.start (name, engine.getSampleRate(), err))
         {
             music.pause(); // the file player and YouTube share the music bus
+            engine.getKeyDetector().reset();
             music.setLiveSource (&lb);
             status.setText ("Đang thu tiếng từ: "_vi + (name.isEmpty() ? juce::String ("loa mặc định"_vi) : name)
                             + ". Nút Tone và Âm lượng nhạc áp dụng cho YouTube."_vi, juce::dontSendNotification);

@@ -338,8 +338,6 @@ MainComponent::MainComponent()
     for (auto* k : knobs)
         addAndMakeVisible (k);
 
-    micChannelBox.addItem ("Mic ở cổng 1"_vi, 1);
-    micChannelBox.addItem ("Mic ở cổng 2"_vi, 2);
     micChannelBox.onChange = [this] { engine.getMixParams().micChannel = micChannelBox.getSelectedItemIndex(); };
     addAndMakeVisible (micChannelBox);
 
@@ -348,6 +346,18 @@ MainComponent::MainComponent()
     addAndMakeVisible (rackTitle);
     autoSetupButton.onClick = [this] { autoSetupFreePlugins(); };
     addAndMakeVisible (autoSetupButton);
+
+    scaleBox.addItem ("Tự dò tone bài hát"_vi, 1);
+    scaleBox.addItem ("Không giới hạn (12 nốt)"_vi, 2);
+    scaleBox.addSeparator();
+    for (int k = 0; k < 24; ++k)
+        scaleBox.addItem ("Tone "_vi + KeyDetector::keyName (k), 10 + k);
+    scaleBox.setSelectedId (1, juce::dontSendNotification);
+    scaleBox.onChange = [this] { updateScale(); };
+    addAndMakeVisible (scaleBox);
+    scaleInfo.setFont (juce::FontOptions (13.0f));
+    scaleInfo.setColour (juce::Label::textColourId, H2Col::dim);
+    addAndMakeVisible (scaleInfo);
 
     for (int i = 0; i < PluginRack::numSlots; ++i)
     {
@@ -435,6 +445,7 @@ void MainComponent::loadSettings()
     mp.masterGainDb = (float) props->getDoubleValue ("masterGainDb", 0.0);
     mp.micChannel = props->getIntValue ("micChannel", 0);
     mp.limiterOn = props->getBoolValue ("limiterOn", true);
+    scaleBox.setSelectedId (props->getIntValue ("scaleMode", 1), juce::dontSendNotification);
 
     playlist.addLines (props->getValue ("playlist"));
     playlist.removeEmptyStrings();
@@ -442,7 +453,8 @@ void MainComponent::loadSettings()
         youTubePanel->setCaptureDevice (props->getValue ("captureDevice"));
 
     for (auto* k : knobs) k->refresh();
-    micChannelBox.setSelectedItemIndex (mp.micChannel.load(), juce::dontSendNotification);
+    micChannelKey.clear();
+    refreshMicChannels();
     limiterToggle.setToggleState (mp.limiterOn.load(), juce::dontSendNotification);
     if (musicTab) musicTab->refresh();
 }
@@ -470,6 +482,7 @@ void MainComponent::saveSettings()
     props->setValue ("masterGainDb", (double) mp.masterGainDb.load());
     props->setValue ("micChannel", mp.micChannel.load());
     props->setValue ("limiterOn", mp.limiterOn.load());
+    props->setValue ("scaleMode", scaleBox.getSelectedId());
     props->setValue ("playlist", playlist.joinIntoString ("\n"));
     if (youTubePanel != nullptr)
         props->setValue ("captureDevice", youTubePanel->getCaptureDevice());
@@ -644,6 +657,7 @@ void MainComponent::playIndex (int index)
 
     if (m.load (juce::File (playlist[index])))
     {
+        engine.getKeyDetector().reset();
         playingIndex = index;
         m.play();
     }
@@ -673,8 +687,79 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
+void MainComponent::refreshMicChannels()
+{
+    juce::StringArray names;
+    if (auto* dev = engine.getDeviceManager().getCurrentAudioDevice())
+    {
+        const auto all = dev->getInputChannelNames();
+        const auto active = dev->getActiveInputChannels();
+        for (int i = 0; i < all.size(); ++i)
+            if (active[i])
+                names.add (all[i]);
+    }
+
+    const auto key = names.joinIntoString ("|");
+    if (key == micChannelKey)
+        return;
+    micChannelKey = key;
+
+    micChannelBox.clear (juce::dontSendNotification);
+    for (int i = 0; i < names.size(); ++i)
+        micChannelBox.addItem ("Mic: "_vi + names[i], i + 1);
+    if (names.isEmpty())
+        micChannelBox.setTextWhenNothingSelected ("Chưa có đầu vào"_vi);
+
+    const int current = engine.getMixParams().micChannel.load();
+    micChannelBox.setSelectedItemIndex (juce::jlimit (0, juce::jmax (0, names.size() - 1), current), juce::dontSendNotification);
+}
+
+void MainComponent::updateScale()
+{
+    const int id = scaleBox.getSelectedId();
+    int key = -1;
+    juce::String source;
+
+    if (id == 1)
+    {
+        key = engine.getKeyDetector().getKey(); // measured on the music after the tone change
+        source = key < 0 ? juce::String ("đang nghe nhạc để dò tone..."_vi) : juce::String ("tự dò"_vi);
+    }
+    else if (id >= 10)
+    {
+        // chosen by hand = the song's original key; follow the tone +/- shift
+        const int base = id - 10;
+        const int st = engine.getMusic().getSemitones();
+        key = (base / 12) * 12 + (((base % 12) + st) % 12 + 12) % 12;
+        source = st != 0 ? "chọn tay, đã cộng tone "_vi + juce::String (st) : juce::String ("chọn tay"_vi);
+    }
+
+    const auto mask = id == 2 ? (juce::uint16) 0x0fff : KeyDetector::scaleMask (key);
+    if (mask != appliedScaleMask)
+    {
+        appliedScaleMask = mask;
+        engine.getPluginRack().setScaleMask (mask);
+    }
+
+    juce::String info;
+    if (id == 2)
+        info = "Tune kéo về nốt gần nhất (cả 12 nốt)"_vi;
+    else if (key < 0)
+        info = source + " (tạm dùng cả 12 nốt)"_vi;
+    else
+        info = "Tone "_vi + KeyDetector::keyName (key) + " (" + source + "): " + KeyDetector::maskToNoteNames (mask);
+
+    const auto routing = engine.getPluginRack().describeScaleRouting (0);
+    if (routing.isNotEmpty())
+        info << "  |  gửi cho plugin 1 qua: "_vi << routing;
+    scaleInfo.setText (info, juce::dontSendNotification);
+}
+
 void MainComponent::timerCallback()
 {
+    refreshMicChannels();
+    updateScale();
+
     micMeter.setLevel (engine.getMicLevel());
     outMeterL.setLevel (engine.getOutLevelL());
     outMeterR.setLevel (engine.getOutLevelR());
@@ -691,7 +776,7 @@ void MainComponent::timerCallback()
                << "   |   " << juce::String (dev->getCurrentSampleRate() / 1000.0, 1) << " kHz"
                << "   |   buffer " << dev->getCurrentBufferSizeSamples()
                << "   |   trễ ~"_vi << juce::String (engine.getLatencyMs(), 1) << " ms"
-               << "   |   CPU " << juce::String (engine.getDeviceManager().getCpuUsage() * 100.0, 0) << "%";
+               << "   |   CPU " << juce::String (juce::roundToInt (engine.getDeviceManager().getCpuUsage() * 100.0)) << "%";
         if (dev->getTypeName() != "ASIO")
             status << "   (nên chọn ASIO)"_vi;
     }
@@ -806,6 +891,11 @@ void MainComponent::resized()
     auto rackHeader = left.removeFromTop (28);
     autoSetupButton.setBounds (rackHeader.removeFromRight (190).reduced (0, 2));
     rackTitle.setBounds (rackHeader);
+    left.removeFromTop (4);
+    auto scaleRow = left.removeFromTop (28);
+    scaleBox.setBounds (scaleRow.removeFromLeft (210).reduced (0, 2));
+    scaleRow.removeFromLeft (8);
+    scaleInfo.setBounds (scaleRow);
     left.removeFromTop (4);
 
     const int rowH = juce::jmin (34, left.getHeight() / PluginRack::numSlots);

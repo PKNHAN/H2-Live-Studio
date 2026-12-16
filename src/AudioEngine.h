@@ -7,6 +7,7 @@
 #include "SfxBank.h"
 #include "Recorder.h"
 #include "LoopbackCapture.h"
+#include "KeyDetector.h"
 
 struct MixParams
 {
@@ -36,6 +37,7 @@ public:
     SfxBank& getSfx() { return sfx; }
     Recorder& getRecorder() { return recorder; }
     LoopbackCapture& getLoopback() { return loopback; }
+    KeyDetector& getKeyDetector() { return keyDetector; }
 
     double getSampleRate() const { return currentRate.load(); }
     int getBlockSize() const { return currentBlock.load(); }
@@ -68,6 +70,7 @@ private:
     SfxBank sfx;
     Recorder recorder;
     LoopbackCapture loopback;
+    KeyDetector keyDetector;
 
     juce::AudioBuffer<float> micMono, voiceBuf, musicBuf, sfxBuf, mixBuf;
     juce::dsp::Limiter<float> limiter;

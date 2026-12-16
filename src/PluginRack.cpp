@@ -68,6 +68,64 @@ void PluginRack::prepareInstance (juce::AudioPluginInstance& p, Slot& s)
 
     const int chans = juce::jmax (2, p.getTotalNumInputChannels(), p.getTotalNumOutputChannels());
     s.scratch.setSize (chans, maxBlock, false, true, false);
+    s.midi.ensureSize (2048);
+    s.sentMidiMask = 0; // re-send held notes after (re)activation
+}
+
+void PluginRack::findNoteParams (Slot& s)
+{
+    s.noteParams.fill (nullptr);
+    s.hasNoteParams = false;
+    if (s.instance == nullptr)
+        return;
+
+    static const char* sharp[12] = { "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b" };
+    static const char* flat[12]  = { "c", "db", "d", "eb", "e", "f", "gb", "g", "ab", "a", "bb", "b" };
+
+    int found = 0;
+    for (auto* param : s.instance->getParameters())
+    {
+        auto n = param->getName (64).toLowerCase().replace (juce::String::charToString ((juce::juce_wchar) 0x266f), "#").replace (juce::String::charToString ((juce::juce_wchar) 0x266d), "b");
+        for (auto* word : { "note", "key", "enable", "enabled", "on", "pitch", "class", "scale" })
+            n = n.replace (word, "");
+        n = n.removeCharacters (" _-:()[]").trim();
+
+        for (int i = 0; i < 12; ++i)
+            if ((n == sharp[i] || n == flat[i]) && s.noteParams[(size_t) i] == nullptr)
+            {
+                s.noteParams[(size_t) i] = param;
+                ++found;
+                break;
+            }
+    }
+    s.hasNoteParams = (found == 12);
+}
+
+void PluginRack::applyScaleToParams (Slot& s)
+{
+    if (! s.hasNoteParams)
+        return;
+    const auto mask = scaleMask.load();
+    for (int i = 0; i < 12; ++i)
+        if (auto* param = s.noteParams[(size_t) i])
+            param->setValueNotifyingHost ((mask & (1u << i)) ? 1.0f : 0.0f);
+}
+
+void PluginRack::setScaleMask (juce::uint16 mask)
+{
+    scaleMask = (juce::uint16) (mask == 0 ? 0x0fff : mask);
+    for (auto& s : slots)
+        applyScaleToParams (s);
+}
+
+juce::String PluginRack::describeScaleRouting (int slot) const
+{
+    if (! juce::isPositiveAndBelow (slot, numSlots) || slots[(size_t) slot].instance == nullptr)
+        return {};
+    auto& s = slots[(size_t) slot];
+    if (s.hasNoteParams) return "tham số nốt"_vi;
+    if (s.instance->acceptsMidi()) return "MIDI"_vi;
+    return "không nhận"_vi;
 }
 
 void PluginRack::prepare (double sampleRate, int maxBlockSize)
@@ -124,8 +182,29 @@ void PluginRack::process (juce::AudioBuffer<float>& stereo, int numSamples)
             for (int ch = 1; ch < buf.getNumChannels(); ++ch) buf.clear (ch, 0, numSamples);
         }
 
-        p->processBlock (buf, emptyMidi);
-        emptyMidi.clear();
+        // Hold the allowed notes as MIDI for plugins that take MIDI (and have no per-note parameters).
+        auto& midi = s.midi;
+        midi.clear();
+        if (! s.hasNoteParams && p->acceptsMidi())
+        {
+            const auto wanted = scaleMask.load();
+            if (wanted != s.sentMidiMask)
+            {
+                for (int pc = 0; pc < 12; ++pc)
+                {
+                    const bool want = (wanted & (1u << pc)) != 0;
+                    const bool had = (s.sentMidiMask & (1u << pc)) != 0;
+                    if (want == had) continue;
+                    for (int note = 36 + pc; note <= 95; note += 12)
+                        midi.addEvent (want ? juce::MidiMessage::noteOn (1, note, (juce::uint8) 100)
+                                            : juce::MidiMessage::noteOff (1, note), 0);
+                }
+                s.sentMidiMask = wanted;
+            }
+        }
+
+        p->processBlock (buf, midi);
+        midi.clear();
 
         stereo.copyFrom (0, 0, buf, 0, 0, numSamples);
         stereo.copyFrom (1, 0, buf, outs >= 2 ? 1 : 0, 0, numSamples);
@@ -150,8 +229,10 @@ bool PluginRack::loadPlugin (int slot, const juce::PluginDescription& desc, juce
         old = std::move (slots[(size_t) slot].instance);
         slots[(size_t) slot].instance = std::move (instance);
         slots[(size_t) slot].bypassed.store (false);
+        findNoteParams (slots[(size_t) slot]);
     }
     old.reset(); // destroyed outside the lock
+    applyScaleToParams (slots[(size_t) slot]);
 
     if (onChange) onChange();
     return true;

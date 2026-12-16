@@ -47,6 +47,18 @@ Sau đó trong phần mềm:
 3. Bấm **Mở** ở dòng Graillon: chọn **Key/Scale** (giọng của bài) và mức chỉnh cao độ.
    Kéo mức chỉnh nhẹ để nghe tự nhiên, kéo mạnh để ra kiểu "robot".
 
+### Tự dò tone bài hát (tự bật/tắt nốt cho auto-tune)
+
+Ô **Tự dò tone bài hát** (ngay dưới tiêu đề plugin): H2 nghe nhạc beat/YouTube khoảng 7–10 giây,
+tự đoán tone (ví dụ **Bbm**) và gửi danh sách nốt của tone đó cho plugin auto-tune.
+Khi bấm Tone +/-, tone mới cũng được tính lại tự động. Đổi bài (hoặc YouTube chuyển video) là dò lại.
+
+Với **Graillon** cần bật một lần: trong cửa sổ Graillon, phần OPTIONS, bấm nút **→Midi**
+(dòng chữ giữa màn hình đổi thành "MIDI In Enabled = yes"). H2 gửi các nốt cho Graillon qua MIDI.
+
+- Dò sai tone: chọn tay tone đúng trong ô đó (H2 vẫn tự cộng/trừ khi đổi tone nhạc).
+- Không muốn giới hạn nốt: chọn **Không giới hạn (12 nốt)**.
+
 Muốn dùng plugin khác: bấm vào ô trống của một dòng để chọn, **Bật/Tắt** để so sánh, **X** để gỡ.
 Nút **TUNE [3]** bật/tắt cả chuỗi plugin cùng lúc.
 

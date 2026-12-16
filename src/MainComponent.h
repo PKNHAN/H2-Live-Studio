@@ -59,6 +59,8 @@ private:
     void choosePluginForSlot (int slot);
     void autoSetupFreePlugins();
     void updateToggleButtons();
+    void refreshMicChannels();
+    void updateScale();
     void addMusicFiles();
     void playIndex (int index);
     void padClicked (int pad, bool assign);
@@ -87,6 +89,9 @@ private:
     // plugin rack
     juce::Label rackTitle { {}, "Plugin xử lý giọng (VST3)"_vi };
     juce::TextButton autoSetupButton { "Tự cài plugin miễn phí"_vi };
+    juce::ComboBox scaleBox;
+    juce::Label scaleInfo;
+    juce::uint16 appliedScaleMask = 0;
     struct PluginRow
     {
         juce::TextButton name, open { "Mở"_vi }, bypass { "Bật"_vi }, remove { "X" };
@@ -112,6 +117,7 @@ private:
     juce::StringArray playlist;
     int playingIndex = -1;
     int autosaveCounter = 0;
+    juce::String micChannelKey;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

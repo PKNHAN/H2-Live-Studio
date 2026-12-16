@@ -53,6 +53,7 @@ target_sources(H2LiveStudio PRIVATE
     src/OverlayWindow.cpp
     src/LoopbackCapture.cpp
     src/YouTubePanel.cpp
+    src/KeyDetector.cpp
     ${rubberband_SOURCE_DIR}/single/RubberBandSingle.cpp)
 
 target_include_directories(H2LiveStudio PRIVATE
@@ -98,13 +99,22 @@ if(H2_BUILD_TESTS)
     juce_add_console_app(H2EngineTest PRODUCT_NAME "H2EngineTest")
     juce_generate_juce_header(H2EngineTest)
     target_sources(H2EngineTest PRIVATE
-        tests/EngineTest.cpp src/VoiceChain.cpp src/PluginRack.cpp src/MusicPlayer.cpp src/SfxBank.cpp
+        tests/EngineTest.cpp src/KeyDetector.cpp src/VoiceChain.cpp src/PluginRack.cpp src/MusicPlayer.cpp src/SfxBank.cpp
         ${rubberband_SOURCE_DIR}/single/RubberBandSingle.cpp)
     target_include_directories(H2EngineTest PRIVATE src ${rubberband_SOURCE_DIR})
-    target_compile_definitions(H2EngineTest PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
+    target_compile_definitions(H2EngineTest PRIVATE
+        H2_TEST_PLUGIN_PATH="${CMAKE_BINARY_DIR}/H2TestGain_artefacts/Release/VST3/H2TestGain.vst3"
+        JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
         JUCE_PLUGINHOST_VST3=1 JUCE_USE_MP3AUDIOFORMAT=1)
     target_link_libraries(H2EngineTest PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
+
+    juce_add_plugin(H2TestGain FORMATS VST3 PRODUCT_NAME "H2TestGain" PLUGIN_CODE H2tg PLUGIN_MANUFACTURER_CODE H2xx
+        IS_SYNTH FALSE NEEDS_MIDI_INPUT TRUE COPY_PLUGIN_AFTER_BUILD FALSE)
+    juce_generate_juce_header(H2TestGain)
+    target_sources(H2TestGain PRIVATE tests/TestGainPlugin/Plugin.cpp)
+    target_compile_definitions(H2TestGain PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(H2TestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 endif()
 
 target_link_libraries(H2LiveStudio

@@ -78,6 +78,7 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* device)
     voice.prepare (sr, maxBlock);
     music.prepare (sr);
     sfx.prepare (sr);
+    keyDetector.prepare (sr);
 
     limiter.prepare ({ sr, (juce::uint32) maxBlock, 2 });
     limiter.setThreshold (-1.0f);
@@ -124,6 +125,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
 
     // ---- music + effects
     music.render (musicBuf, numSamples);
+    keyDetector.push (musicBuf.getReadPointer (0), musicBuf.getReadPointer (1), numSamples);
     sfx.render (sfxBuf, numSamples);
 
     musicGain.setTargetValue (juce::Decibels::decibelsToGain (mix.musicGainDb.load(), -60.0f));
